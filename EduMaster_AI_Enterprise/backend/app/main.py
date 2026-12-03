@@ -13,8 +13,21 @@ from .security import create_access_token, get_current_user, require_roles, has_
 
 API='/api/v1'
 app=FastAPI(title='EduMaster.ai Enterprise API',version='2.2.2',description='Plataforma de aprendizaje inteligente. Los registros iniciales son sintéticos y están identificados como DEMO.')
-origins=os.getenv('EDUMASTER_CORS_ORIGINS','http://localhost:5173,http://127.0.0.1:5173').split(',')
-app.add_middleware(CORSMiddleware,allow_origins=[x.strip() for x in origins if x.strip()],allow_credentials=True,allow_methods=['*'],allow_headers=['*'])
+# Allow the deployed Vercel frontend plus optional origins configured in Render.
+default_origins=[
+    'https://edumasterenterprise.vercel.app',
+    'http://localhost:5173',
+    'http://127.0.0.1:5173',
+]
+configured_origins=os.getenv('EDUMASTER_CORS_ORIGINS','').split(',')
+origins=list(dict.fromkeys(default_origins+[x.strip() for x in configured_origins if x.strip()]))
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,
+    allow_credentials=True,
+    allow_methods=['*'],
+    allow_headers=['*'],
+)
 
 @app.on_event('startup')
 def startup(): init_db()
