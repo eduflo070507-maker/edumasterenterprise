@@ -18,7 +18,7 @@ Plataforma educativa integrada para gestión académica, seguimiento del aprendi
 ## Ajustes de la versión 2.2.2
 
 - **Mapa geográfico:** se corrigió el tamaño real del contenedor Leaflet (el elemento raíz también recibe la clase `leaflet-container`), se usa cartografía de calles estilo Voyager por defecto, y se mantiene un mapa esquemático de respaldo con ciudades y marcadores si los servidores de teselas no están disponibles. Los puntos son agregados por ciudad; no representan domicilios ni coordenadas individuales.
-- **Red neuronal:** arquitectura multitarea real en PyTorch con rama tabular, rama temporal GRU, fusión compartida y cuatro salidas entrenables (finalización, dominio, riesgo y recomendación). El módulo incluye entrenamiento, validación/prueba, métricas, artefactos, ficha técnica, aprobación, despliegue, rollback e inferencia para un estudiante seleccionado. La animación de topología es explicativa; la inferencia utiliza los pesos guardados del modelo desplegado.
+- **Red neuronal:** se representa una arquitectura multitarea con entrada tabular + secuencia temporal GRU, fusión compartida y cuatro cabezas de salida. La selección resalta una ruta y atenúa las demás. La selección es una ayuda visual; no apaga/desconecta físicamente las otras cabezas del modelo que se calcula como red multitarea.
 - **Módulos de datos y gobierno:** Analítica educativa, Mapa geográfico, Red neuronal, Dataset y modelos, Actividad, Administración, Seguridad y auditoría, y Preferencias y privacidad tienen vistas específicas, estados vacíos y consultas parciales para que un endpoint sin permiso no oculte el resto del módulo.
 - **Cursos y contenidos:** se puede abrir la estructura, crear módulos y lecciones, adjuntar recursos HTTPS, marcar lecciones como completadas en el perfil estudiante, publicar módulos y editar la ficha del curso según permisos.
 - **Comunidad:** se muestran publicaciones, comentarios, reportes y acciones de moderación según el rol.
@@ -29,7 +29,7 @@ Para ver el mapa callejero y las etiquetas cartográficas se necesita conexión 
 
 - Node.js 20.19 o superior (o 22.12+) y npm.
 - Python 3.10 o superior (probado con Python 3.13 en entorno local).
-- Para entrenar la red: CPU compatible y dependencias de `backend/requirements-ml.txt`. El entrenamiento requiere instalar `backend/requirements-ml.txt` en el mismo entorno virtual del backend; el resto de la API puede iniciar sin PyTorch, pero no permite entrenar ni inferir hasta instalarlo.
+- Para entrenar la red: CPU compatible y dependencias de `backend/requirements-ml.txt`. El entrenamiento es opcional; el resto de la API no requiere PyTorch.
 
 ## 2. Inicio rápido (dos terminales)
 
@@ -88,17 +88,6 @@ Contraseña inicial para las ocho cuentas de rol: **`Demo2026!`**.
 | Auditor | `auditor@edumaster.demo` |
 
 Hay además once cuentas DEMO adicionales de estudiante ligadas a registros académicos. En el entorno local, las contraseñas nuevas temporales deben cambiarse al primer ingreso. El botón para solicitar recuperación informa que el administrador debe validar identidad; no se envía correo porque no hay SMTP configurado.
-
-
-### Flujo de redes neuronales (local)
-
-1. Inicia backend y frontend e ingresa como `admin@edumaster.demo` o `ml@edumaster.demo` (clave DEMO `Demo2026!`).
-2. En **Dataset y modelos**, pulsa **Construir nueva versión**. El dataset se deriva de eventos y evidencias académicas y sus etiquetas actuales están marcadas como sintéticas DEMO.
-3. En **Red neuronal**, pulsa **Entrenar modelo**. La API crea una ejecución en segundo plano; el módulo actualiza automáticamente el estado y muestra épocas, pérdida y métricas.
-4. En **Registro de modelos**, el administrador aprueba el candidato y luego lo despliega. Un candidato sin pesos y ficha técnica no puede aprobarse.
-5. En **Inferencia con el modelo desplegado**, selecciona un estudiante y pulsa **Ejecutar predicción real**. El backend carga el archivo de pesos PyTorch y su normalizador asociado, procesa las variables y devuelve las cuatro salidas calculadas por la red.
-
-El entrenamiento requiere al menos 8 estudiantes con registros para separar entrenamiento, validación y prueba. Los artefactos `.pt`, normalizador `.npz` y ficha `.json` se guardan en `backend/data/models`. Mantén esa carpeta junto con la base de datos; en un despliegue Render con disco efímero los artefactos pueden perderse al reiniciar o redeplegar. Las métricas de los datos DEMO sirven para verificar el pipeline, no para afirmar precisión educativa institucional.
 
 ## 4. Áreas implementadas
 
