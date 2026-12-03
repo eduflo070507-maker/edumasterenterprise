@@ -850,7 +850,7 @@ def tutor_ask(data:dict,user=Depends(get_current_user)):
     elif 'entrenamiento' in ql or 'inferencia' in ql or 'epoch' in ql or 'loss' in ql:
         answer='Entrenamiento: la red procesa ejemplos, calcula una pérdida (loss), compara la predicción con la etiqueta y ajusta los pesos mediante retropropagación y un optimizador. Una época (epoch) es una pasada completa por los datos de entrenamiento. Validación: mide el comportamiento con datos separados y ayuda a elegir el modelo. Inferencia: usa los pesos ya aprendidos para producir predicciones nuevas, sin actualizarlos.'
     elif 'neurona' in ql or 'red neuronal' in ql or 'machine learning' in ql:
-        answer='La arquitectura del PDF se llama EduMaster Multi-Task Learning Network. Tiene una rama tabular para métricas académicas, una rama temporal GRU (primera opción) o Transformer, una fusión de ambas representaciones y cuatro cabezas: A) probabilidad de finalización (Sigmoid), B) dominio de competencias (Softmax ordinal o regresión), C) riesgo de desconexión (Sigmoid) y D) ranking de recursos/actividades. Las salidas apoyan decisiones educativas; no reemplazan al docente.'
+        answer='La red neuronal actual de EduMaster es Feedforward: recibe cuatro variables académicas (notas, progreso, días activos y entregas tardías), procesa la información en dos capas ocultas de 16 y 8 neuronas con ReLU y genera tres probabilidades con Softmax: riesgo bajo, medio y alto. Se entrena con PyTorch mediante Adam, CrossEntropyLoss y retropropagación. Las etiquetas de prueba son DEMO y requieren validación institucional; la salida apoya al docente y no lo reemplaza.'
     elif 'abandono' in ql or 'riesgo' in ql:
         answer='El riesgo de desconexión es una señal preventiva, no una sentencia. Puede considerar cambios en la actividad, entregas pendientes, progreso y tiempo desde el último evento. La salida debe explicarse, validarse por segmentos y revisarse por una persona. El PDF prohíbe usarla para sancionar o excluir automáticamente.'
     elif 'dataset' in ql or 'datos' in ql or 'fuga' in ql:
@@ -1101,7 +1101,7 @@ def download_dataset(dataset_id:str,user=Depends(get_current_user)):
 def ml_status(user=Depends(get_current_user)):
     conn=connect()
     try:
-        latest=row(conn,'SELECT * FROM model_versions WHERE organization_id=? ORDER BY created_at DESC LIMIT 1',(user['organization_id'],));return {'state':'ready_for_demo_training','framework':'PyTorch (requirements-ml.txt)','active_model':row(conn,'SELECT * FROM model_versions WHERE organization_id=? AND stage="production" ORDER BY created_at DESC LIMIT 1',(user['organization_id'],)),'latest_candidate':latest,'architecture':{'name':'EduMaster Multi-Task Learning Network','input_features':TABULAR_FEATURES,'sequence_features':SEQUENCE_FEATURES,'layers':[{'name':'Entrada tabular','neurons':9,'type':'variables normalizadas','description':'Actividad, progreso, evaluaciones y evidencias académicas'},{'name':'Rama densa','neurons':32,'type':'Linear + ReLU + Dropout','description':'Procesa las variables tabulares agregadas'},{'name':'Rama temporal GRU','neurons':16,'type':'GRU · secuencia de 5 eventos','description':'Orden, tipo, duración y antigüedad de eventos'},{'name':'Fusión compartida','neurons':32,'type':'Concatenación + Dense + LayerNorm + Dropout','description':'Combina la representación tabular y la temporal'},{'name':'Cabezas de salida','neurons':11,'type':'Finalización(1) + Dominio(5) + Riesgo(1) + Ranking(4)'}]},'notice':'Los registros y las etiquetas son DEMO; métricas no representan capacidad educativa validada.'}
+        latest=row(conn,'SELECT * FROM model_versions WHERE organization_id=? ORDER BY created_at DESC LIMIT 1',(user['organization_id'],));return {'state':'ready_for_demo_training','framework':'PyTorch (requirements-ml.txt)','active_model':row(conn,'SELECT * FROM model_versions WHERE organization_id=? AND stage="production" ORDER BY created_at DESC LIMIT 1',(user['organization_id'],)),'latest_candidate':latest,'architecture':{'name':'EduMaster Academic Risk Feedforward','input_features':['assessment_mean','completion_ratio','active_days_14d','late_submissions_30d'],'sequence_features':[],'layers':[{'name':'Capa de entrada','neurons':4,'type':'Variables académicas normalizadas','description':'Notas, progreso, días activos y entregas tardías'},{'name':'Capa oculta 1','neurons':16,'type':'Linear + ReLU','description':'Primera capa de aprendizaje de patrones'},{'name':'Capa oculta 2','neurons':8,'type':'Linear + ReLU','description':'Segunda capa de aprendizaje de patrones'},{'name':'Capa de salida','neurons':3,'type':'Linear + Softmax','description':'Riesgo académico bajo, medio o alto'}]},'notice':'Etiquetas DEMO derivadas de reglas; requieren validación con datos institucionales.'}
     finally:conn.close()
 @app.get(API+'/ml/models')
 def ml_models(user=Depends(get_current_user)):
@@ -1139,9 +1139,9 @@ def start_training(background:BackgroundTasks,data:dict|None=None,user=Depends(r
         required=set(FEATURES+['target_recommendation'])
         missing=sorted(required-available)
         if missing:raise HTTPException(409,'El dataset seleccionado es de una versión anterior. Entra a Dataset y modelos y pulsa Construir nueva versión antes de entrenar.')
-        run_id=uid();conn.execute('INSERT INTO model_runs VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(run_id,user['organization_id'],ds['id'],'EduMaster Multi-Task Learning Network','queued',0,60,None,'{}',now_iso(),None,None));audit(conn,user['organization_id'],user['id'],'model.training.queued','model_runs',run_id);conn.commit()
+        run_id=uid();conn.execute('INSERT INTO model_runs VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(run_id,user['organization_id'],ds['id'],'EduMaster Academic Risk Feedforward','queued',0,60,None,'{}',now_iso(),None,None));audit(conn,user['organization_id'],user['id'],'model.training.queued','model_runs',run_id);conn.commit()
         background.add_task(execute_training,run_id,str(csv_path),user['organization_id'],ds['id'])
-        return {'run_id':run_id,'status':'queued','message':'Entrenamiento DEMO iniciado como trabajo en segundo plano.'}
+        return {'run_id':run_id,'status':'queued','message':'Entrenamiento Feedforward iniciado como trabajo en segundo plano.'}
     finally:conn.close()
 
 def execute_training(run_id,csv_path,org_id,dataset_id):
@@ -1201,25 +1201,25 @@ def predict(data:dict,user=Depends(get_current_user)):
     finally:conn.close()
     try:
         import torch, numpy as np
-        from ml.train import MultiTaskNet, TABULAR_FEATURES, SEQUENCE_FEATURES
+        from ml.train import AcademicRiskNet, FEATURES as RISK_FEATURES, RISK_LABELS
         rec=build_dataset_file(user['organization_id']);sample=next((r for r in rec if r['student_key']==s['external_code']),None)
-        if not sample:raise HTTPException(404,'No hay features para ese estudiante')
-        x=torch.tensor([[float(sample[k]) for k in TABULAR_FEATURES]],dtype=torch.float32)
-        seq_values=np.array([[float(sample[k]) for k in SEQUENCE_FEATURES]],dtype='float32').reshape(1,5,3);seq_values[:,:,0]/=7.0
-        seq=torch.tensor(seq_values,dtype=torch.float32);model=MultiTaskNet(len(TABULAR_FEATURES));state=torch.load(m['artifact_path'],map_location='cpu',weights_only=True);model.load_state_dict(state);model.eval()
+        if not sample:raise HTTPException(404,'No hay variables académicas para ese estudiante')
+        x=torch.tensor([[float(sample[k]) for k in RISK_FEATURES]],dtype=torch.float32)
+        model=AcademicRiskNet();state=torch.load(m['artifact_path'],map_location='cpu',weights_only=True);model.load_state_dict(state);model.eval()
         scaler_path=str(m['artifact_path']).replace('.pt','-scaler.npz')
         if Path(scaler_path).exists():
             scaler=np.load(scaler_path);x=(x-scaler['mean'])/scaler['std']
-        with torch.no_grad():out=model(x,seq);completion=float(torch.sigmoid(out['completion']).item());dropout=float(torch.sigmoid(out['dropout']).item());mastery=int(out['mastery'].argmax().item());recommendation=int(out['recommendation'].argmax().item())
-        scores={'completion_30d':round(completion,4),'dropout_risk':round(dropout,4),'mastery_level':mastery,'recommended_action_class':recommendation}
+        with torch.no_grad():probs=torch.softmax(model(x),dim=1).numpy()[0]
+        risk_index=int(np.argmax(probs));risk_label=RISK_LABELS[risk_index];risk_score=float(probs[risk_index])
+        scores={'academic_risk':risk_label,'risk_class':risk_index,'class_probability':round(risk_score,4),'class_probabilities':{RISK_LABELS[i]:round(float(probs[i]),4) for i in range(3)}}
     except ImportError:raise HTTPException(503,'Instala PyTorch con pip install -r requirements-ml.txt')
     ident=uid();conn=connect()
     try:
-        for task,score,desc in [('completion_30d',scores['completion_30d'],'Probabilidad estimada de completar la ventana definida.'),('dropout_risk',scores['dropout_risk'],'Señal de acompañamiento; no es diagnóstico ni sanción.'),('mastery_level',scores['mastery_level']/4,'Nivel de dominio estimado; requiere rúbrica y revisión docente.')]:
+        for task,score,desc in [('academic_risk',scores['risk_class']/2,'Clasificación de riesgo académico bajo, medio o alto; requiere revisión docente.')]:
             conn.execute('INSERT INTO predictions VALUES(?,?,?,?,?,?,?,?,?)',(uid(),user['organization_id'],sid,m['id'],task,score,desc,'features-v1',now_iso()))
         audit(conn,user['organization_id'],user['id'],'model.predicted','predictions',ident);conn.commit()
     finally:conn.close()
-    return {'prediction_id':ident,'model_name':m['model_name'],'model_version':m['version'],'scores':scores,'timestamp':now_iso(),'feature_schema_version':'features-v1','explanation':'Resultado calculado por el candidato desplegado sobre datos sintéticos DEMO. No usar como diagnóstico ni decisión académica automática.'}
+    return {'prediction_id':ident,'model_name':m['model_name'],'model_version':m['version'],'scores':scores,'timestamp':now_iso(),'feature_schema_version':'features-v1','explanation':'Clasificación calculada por el modelo Feedforward desplegado. Las etiquetas de entrenamiento actuales son DEMO y requieren validación institucional; no usar como decisión académica automática.'}
 
 @app.get(API+'/ml/predictions')
 def prediction_history(student_id:str|None=None,user=Depends(get_current_user)):
