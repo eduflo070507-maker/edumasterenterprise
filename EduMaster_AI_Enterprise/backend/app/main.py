@@ -1099,16 +1099,9 @@ def download_dataset(dataset_id:str,user=Depends(get_current_user)):
 
 @app.get(API+'/ml/status')
 def ml_status(user=Depends(get_current_user)):
-    try:
-        import torch
-        framework=f'PyTorch {torch.__version__}'
-        engine_installed=True
-    except Exception:
-        framework='PyTorch no instalado'
-        engine_installed=False
     conn=connect()
     try:
-        latest=row(conn,'SELECT * FROM model_versions WHERE organization_id=? ORDER BY created_at DESC LIMIT 1',(user['organization_id'],));return {'state':'ready_for_demo_training' if engine_installed else 'install_required','engine_installed':engine_installed,'framework':framework,'active_model':row(conn,'SELECT * FROM model_versions WHERE organization_id=? AND stage="production" ORDER BY created_at DESC LIMIT 1',(user['organization_id'],)),'latest_candidate':latest,'architecture':{'name':'EduMaster Multi-Task Learning Network','input_features':TABULAR_FEATURES,'sequence_features':SEQUENCE_FEATURES,'layers':[{'name':'Entrada tabular','neurons':9,'type':'variables normalizadas','description':'Actividad, progreso, evaluaciones y evidencias académicas'},{'name':'Rama densa','neurons':32,'type':'Linear + ReLU + Dropout','description':'Procesa las variables tabulares agregadas'},{'name':'Rama temporal GRU','neurons':16,'type':'GRU · secuencia de 5 eventos','description':'Orden, tipo, duración y antigüedad de eventos'},{'name':'Fusión compartida','neurons':32,'type':'Concatenación + Dense + LayerNorm + Dropout','description':'Combina la representación tabular y la temporal'},{'name':'Cabezas de salida','neurons':11,'type':'Finalización(1) + Dominio(5) + Riesgo(1) + Ranking(4)'}]},'notice':'Los registros y las etiquetas son DEMO; métricas no representan capacidad educativa validada.'}
+        latest=row(conn,'SELECT * FROM model_versions WHERE organization_id=? ORDER BY created_at DESC LIMIT 1',(user['organization_id'],));return {'state':'ready_for_demo_training','framework':'PyTorch (requirements-ml.txt)','active_model':row(conn,'SELECT * FROM model_versions WHERE organization_id=? AND stage="production" ORDER BY created_at DESC LIMIT 1',(user['organization_id'],)),'latest_candidate':latest,'architecture':{'name':'EduMaster Multi-Task Learning Network','input_features':TABULAR_FEATURES,'sequence_features':SEQUENCE_FEATURES,'layers':[{'name':'Entrada tabular','neurons':9,'type':'variables normalizadas','description':'Actividad, progreso, evaluaciones y evidencias académicas'},{'name':'Rama densa','neurons':32,'type':'Linear + ReLU + Dropout','description':'Procesa las variables tabulares agregadas'},{'name':'Rama temporal GRU','neurons':16,'type':'GRU · secuencia de 5 eventos','description':'Orden, tipo, duración y antigüedad de eventos'},{'name':'Fusión compartida','neurons':32,'type':'Concatenación + Dense + LayerNorm + Dropout','description':'Combina la representación tabular y la temporal'},{'name':'Cabezas de salida','neurons':11,'type':'Finalización(1) + Dominio(5) + Riesgo(1) + Ranking(4)'}]},'notice':'Los registros y las etiquetas son DEMO; métricas no representan capacidad educativa validada.'}
     finally:conn.close()
 @app.get(API+'/ml/models')
 def ml_models(user=Depends(get_current_user)):
@@ -1155,11 +1148,11 @@ def execute_training(run_id,csv_path,org_id,dataset_id):
     cmd=[sys.executable,str(BASE_DIR/'ml'/'train.py'),'--run-id',run_id,'--csv',csv_path,'--org-id',org_id,'--dataset-id',dataset_id]
     env=os.environ.copy();env['PYTHONPATH']=str(BASE_DIR)+os.pathsep+env.get('PYTHONPATH','')
     try:
-        result=subprocess.run(cmd,capture_output=True,text=True,timeout=900,env=env)
+        result=subprocess.run(cmd,capture_output=True,text=True,timeout=180,env=env)
         if result.returncode!=0:
             conn=connect();conn.execute('UPDATE model_runs SET status="failed",error=? WHERE id=?',(result.stderr[-2000:],run_id));conn.commit();conn.close()
     except Exception as exc:
-        conn=connect();conn.execute('UPDATE model_runs SET status="failed",error=?,finished_at=? WHERE id=?',(str(exc),now_iso(),run_id));conn.commit();conn.close()
+        conn=connect();conn.execute('UPDATE model_runs SET status="failed",error=? WHERE id=?',(str(exc),run_id));conn.commit();conn.close()
 @app.get(API+'/ml/training-runs/{run_id}')
 def get_run(run_id:str,user=Depends(get_current_user)):
     require_permission(user,'models:read');conn=connect()
@@ -1192,9 +1185,7 @@ def deploy_model(model_id:str,user=Depends(require_roles('admin','superadmin')))
         m=row(conn,'SELECT * FROM model_versions WHERE id=? AND organization_id=?',(model_id,user['organization_id']))
         if not m:raise HTTPException(404,'Modelo no encontrado')
         if m['approval_status']!='approved':raise HTTPException(409,'El modelo requiere aprobación antes de desplegarse')
-        if not m['artifact_path'] or not Path(m['artifact_path']).is_file():raise HTTPException(409,'No existe el artefacto del modelo')
-        scaler_path=str(m['artifact_path']).replace('.pt','-scaler.npz')
-        if not Path(scaler_path).is_file():raise HTTPException(409,'No existe el normalizador del modelo; vuelve a entrenar antes de desplegarlo.')
+        if not m['artifact_path'] or not Path(m['artifact_path']).exists():raise HTTPException(409,'No existe el artefacto del modelo')
         conn.execute("UPDATE model_versions SET stage='archived' WHERE organization_id=? AND stage='production'",(user['organization_id'],));conn.execute("UPDATE model_versions SET stage='production' WHERE id=?",(model_id,));audit(conn,user['organization_id'],user['id'],'model.deployed','model_versions',model_id);conn.commit();return {'ok':True,'stage':'production'}
     finally:conn.close()
 @app.post(API+'/ml/predictions')
@@ -1217,19 +1208,14 @@ def predict(data:dict,user=Depends(get_current_user)):
         seq_values=np.array([[float(sample[k]) for k in SEQUENCE_FEATURES]],dtype='float32').reshape(1,5,3);seq_values[:,:,0]/=7.0
         seq=torch.tensor(seq_values,dtype=torch.float32);model=MultiTaskNet(len(TABULAR_FEATURES));state=torch.load(m['artifact_path'],map_location='cpu',weights_only=True);model.load_state_dict(state);model.eval()
         scaler_path=str(m['artifact_path']).replace('.pt','-scaler.npz')
-        if not Path(scaler_path).is_file():
-            raise HTTPException(409,'El modelo no tiene su normalizador asociado. Vuelve a entrenar el modelo antes de desplegarlo.')
-        scaler=np.load(scaler_path,allow_pickle=False)
-        if list(scaler['tabular_columns']) != list(TABULAR_FEATURES) or list(scaler['sequence_columns']) != list(SEQUENCE_FEATURES):
-            raise HTTPException(409,'El esquema de variables del modelo no coincide con el dataset actual.')
-        x=(x-scaler['mean'])/np.where(scaler['std']<1e-6,1,scaler['std'])
+        if Path(scaler_path).exists():
+            scaler=np.load(scaler_path);x=(x-scaler['mean'])/scaler['std']
         with torch.no_grad():out=model(x,seq);completion=float(torch.sigmoid(out['completion']).item());dropout=float(torch.sigmoid(out['dropout']).item());mastery=int(out['mastery'].argmax().item());recommendation=int(out['recommendation'].argmax().item())
-        recommendation_labels={0:'Reforzar dominio de competencias',1:'Reforzar progreso y finalización',2:'Acompañamiento por señal de desconexión',3:'Continuar con la siguiente etapa de la ruta'}
-        scores={'completion_30d':round(completion,4),'dropout_risk':round(dropout,4),'mastery_level':mastery,'recommended_action_class':recommendation,'recommended_action':recommendation_labels.get(recommendation,'Revisión docente')}
+        scores={'completion_30d':round(completion,4),'dropout_risk':round(dropout,4),'mastery_level':mastery,'recommended_action_class':recommendation}
     except ImportError:raise HTTPException(503,'Instala PyTorch con pip install -r requirements-ml.txt')
     ident=uid();conn=connect()
     try:
-        for task,score,desc in [('completion_30d',scores['completion_30d'],'Probabilidad estimada de completar la ventana definida.'),('dropout_risk',scores['dropout_risk'],'Señal de acompañamiento; no es diagnóstico ni sanción.'),('mastery_level',scores['mastery_level']/4,'Nivel de dominio estimado; requiere rúbrica y revisión docente.'),('recommendation_class',scores['recommended_action_class']/3,scores['recommended_action'])]:
+        for task,score,desc in [('completion_30d',scores['completion_30d'],'Probabilidad estimada de completar la ventana definida.'),('dropout_risk',scores['dropout_risk'],'Señal de acompañamiento; no es diagnóstico ni sanción.'),('mastery_level',scores['mastery_level']/4,'Nivel de dominio estimado; requiere rúbrica y revisión docente.')]:
             conn.execute('INSERT INTO predictions VALUES(?,?,?,?,?,?,?,?,?)',(uid(),user['organization_id'],sid,m['id'],task,score,desc,'features-v1',now_iso()))
         audit(conn,user['organization_id'],user['id'],'model.predicted','predictions',ident);conn.commit()
     finally:conn.close()
