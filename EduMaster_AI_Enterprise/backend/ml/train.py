@@ -66,7 +66,8 @@ def train(csv_path:str,run_id:str,org_id:str,dataset_id:str,max_epochs=30):
         if val_loss<best:
             best=val_loss; best_state={k:v.detach().cpu().clone() for k,v in model.state_dict().items()}; wait=0
         else: wait+=1
-        if epoch==1 or epoch%5==0: set_run(run_id,status='running',epoch=epoch,loss=float(np.mean(losses)),metrics_json=json.dumps({'validation_loss':val_loss,'best_validation_loss':best}))
+        # Publica métricas al terminar cada época para que el panel pueda seguir el entrenamiento en vivo.
+        set_run(run_id,status='running',epoch=epoch,loss=float(np.mean(losses)),metrics_json=json.dumps({'validation_loss':val_loss,'best_validation_loss':best,'epoch':epoch}))
         if wait>=patience: break
     if best_state: model.load_state_dict(best_state)
     model.eval()
