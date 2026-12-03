@@ -1,0 +1,6 @@
+-r requirements.txt
+numpy>=2.0,<3.0
+pandas>=2.2,<3.0
+scikit-learn>=1.5,<2.0
+torch>=2.5,<3.0
+# Optional experiment tracking: pip install mlflow and set MLFLOW_TRACKING_URI.
