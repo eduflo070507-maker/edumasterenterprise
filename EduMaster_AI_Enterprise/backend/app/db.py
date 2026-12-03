@@ -77,7 +77,7 @@ ROLE_ACCESS = {
  'instructor':['dashboard:read','students:read','courses:read','paths:read','assessments:*','attempts:*','certificates:read','community:*','skills:read','analytics:read','recommendations:read','events:*','notifications:*','tutor:use'],
  'student':['dashboard:read','courses:read','paths:read','assessments:read','attempts:own','certificates:own','community:*','skills:own','analytics:own','recommendations:own','events:own','notifications:own','tutor:use'],
  'analyst':['dashboard:read','students:read','courses:read','skills:read','analytics:read','events:read','datasets:*','audit:read'],
- 'ml_engineer':['dashboard:read','skills:read','analytics:read','datasets:*','models:*','predictions:*','recommendations:read','audit:read'],
+ 'ml_engineer':['dashboard:read','students:read','skills:read','analytics:read','datasets:*','models:*','predictions:*','recommendations:read','audit:read'],
  'auditor':['dashboard:read','courses:read','analytics:read','events:read','audit:read','datasets:read','models:read']
 }
 
