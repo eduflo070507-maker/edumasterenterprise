@@ -1,4 +1,4 @@
-export const API_BASE = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api/v1').replace(/\/$/, '');
+export const API_BASE = (import.meta.env.VITE_API_URL || 'https://edumasterenterprise.onrender.com/api/v1').replace(/\/$/, '');
 export type SessionUser = { id: string; organization_id: string; email: string; full_name: string; role: string; role_label: string; must_change_password?: boolean };
 export type LoginResult = { access_token: string; token_type: string; expires_in: number; user: SessionUser };
 
