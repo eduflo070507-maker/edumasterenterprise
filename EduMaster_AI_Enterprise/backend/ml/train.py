@@ -42,7 +42,7 @@ def set_run(run_id, **values):
 def train(csv_path:str,run_id:str,org_id:str,dataset_id:str,max_epochs=60):
     torch.manual_seed(42);np.random.seed(42);random.seed(42);torch.set_num_threads(1)
     df=pd.read_csv(csv_path)
-    if len(df)<12:raise ValueError('Se requieren al menos 12 registros DEMO para dividir y evaluar el dataset.')
+    if len(df)<8:raise ValueError('Se requieren al menos 8 estudiantes con evidencias para entrenar y separar entrenamiento, validación y prueba.')
     for col in TABULAR_FEATURES+SEQUENCE_FEATURES+TARGETS:
         if col not in df.columns:raise ValueError(f'Falta columna requerida: {col}. Construye una nueva versión del dataset.')
     x=df[TABULAR_FEATURES].replace([np.inf,-np.inf],np.nan).fillna(0).astype('float32').to_numpy()
@@ -51,11 +51,15 @@ def train(csv_path:str,run_id:str,org_id:str,dataset_id:str,max_epochs=60):
     ym=df['target_mastery_level'].astype('int64').clip(0,4).to_numpy()
     yd=df['target_dropout_risk'].astype('float32').to_numpy()
     yr=df['target_recommendation'].astype('int64').clip(0,3).to_numpy()
+    if not np.isfinite(x).all() or not np.isfinite(seq).all():raise ValueError('El dataset contiene valores no numéricos o infinitos en las variables de entrada.')
+    if not np.isfinite(yc).all() or not np.isfinite(yd).all():raise ValueError('Las etiquetas de finalización y riesgo deben ser numéricas y no nulas.')
+    if not set(np.unique(yc)).issubset({0.0,1.0}) or not set(np.unique(yd)).issubset({0.0,1.0}):raise ValueError('Las etiquetas de finalización y riesgo deben usar 0 o 1.')
+    if np.any((ym<0)|(ym>4)) or np.any((yr<0)|(yr>3)):raise ValueError('Las clases de dominio deben estar entre 0-4 y las de recomendación entre 0-3.')
     order=np.arange(len(df));np.random.shuffle(order)
-    train_end=max(8,int(len(order)*.70));val_end=max(train_end+2,int(len(order)*.85));val_end=min(val_end,len(order)-1)
+    train_end=max(4,min(len(order)-2,int(len(order)*.70)))
+    val_end=max(train_end+1,min(len(order)-1,int(len(order)*.85)))
     train_idx,val_idx,test_idx=order[:train_end],order[train_end:val_end],order[val_end:]
-    if len(val_idx)==0:val_idx=train_idx[-2:]
-    if len(test_idx)==0:test_idx=val_idx
+    if len(val_idx)<1 or len(test_idx)<1:raise ValueError('No fue posible separar registros de validación y prueba; agrega más estudiantes al dataset.')
     mean=x[train_idx].mean(axis=0);std=x[train_idx].std(axis=0);std[std<1e-6]=1
     x=(x-mean)/std
     # Escala las señales temporales sin alterar el orden de los eventos.
@@ -95,7 +99,7 @@ def train(csv_path:str,run_id:str,org_id:str,dataset_id:str,max_epochs=60):
     artifacts=Path(__file__).resolve().parents[1]/'data'/'models';artifacts.mkdir(exist_ok=True)
     artifact=artifacts/f'edumaster-{run_id}.pt';torch.save(model.state_dict(),artifact)
     scaler=artifacts/f'edumaster-{run_id}-scaler.npz';np.savez(scaler,mean=mean,std=std,tabular_columns=np.array(TABULAR_FEATURES),sequence_columns=np.array(SEQUENCE_FEATURES))
-    card={'model_name':'EduMaster Multi-Task Learning Network','version':f'demo-{datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")}','framework':f'PyTorch {torch.__version__}','architecture':'Tabular branch 9→64→32 + temporal GRU (5 events × 3 signals) → fusion 48→32 + LayerNorm/Dropout → completion Sigmoid, mastery Softmax(5), dropout-risk Sigmoid, recommendation ranking(4)','tabular_features':TABULAR_FEATURES,'sequence_features':SEQUENCE_FEATURES,'targets':TARGETS,'dataset_id':dataset_id,'dataset_records':len(df),'split':'reproducible shuffled 70/15/15; switch to temporal and student-group split for institutional approval (DEMO only)','metrics':metrics,'limitations':['Synthetic recommendation target and DEMO labels only','No institutional outcome validation','Random split is for engineering smoke tests, not production evaluation','Predictions require human review','Not for sanctions, grading or exclusion'],'created_at':now_iso()}
+    card={'model_name':'EduMaster Multi-Task Learning Network','version':f'demo-{datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")}','framework':f'PyTorch {torch.__version__}','architecture':'Tabular branch 9→64→32 + temporal GRU (5 events × 3 signals) → fusion 48→32 + LayerNorm/Dropout → completion Sigmoid, mastery Softmax(5), dropout-risk Sigmoid, recommendation ranking(4)','tabular_features':TABULAR_FEATURES,'sequence_features':SEQUENCE_FEATURES,'targets':TARGETS,'recommendation_classes':{'0':'reforzar dominio de competencias','1':'reforzar progreso y finalización','2':'acompañamiento por señal de desconexión','3':'continuar con la siguiente etapa de la ruta'},'mastery_classes':{'0':'Principiante','1':'Elemental','2':'Intermedio','3':'Avanzado','4':'Experto'},'dataset_id':dataset_id,'dataset_records':len(df),'split':'reproducible shuffled 70/15/15 (rounded for small datasets); use temporal and student-group split for institutional approval (DEMO only)','metrics':metrics,'limitations':['Synthetic recommendation target and DEMO labels only','No institutional outcome validation','Random split is for engineering smoke tests, not production evaluation','Predictions require human review','Not for sanctions, grading or exclusion'],'created_at':now_iso()}
     card_path=artifacts/f'edumaster-{run_id}-model-card.json';card_path.write_text(json.dumps(card,ensure_ascii=False,indent=2),encoding='utf-8')
     version_id=uid();conn=connect()
     try:
